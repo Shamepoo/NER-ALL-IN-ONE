@@ -15,7 +15,7 @@ def test_pretraining_dataset():
     
     # Test with a small sample first
     texts = processor.load_huggingface_pretraining_data(
-        dataset_name="ncbi/pubmed", 
+        dataset_name="ccdv/pubmed-summarization", 
         max_samples=5
     )
     

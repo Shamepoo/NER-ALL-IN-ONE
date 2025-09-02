@@ -106,7 +106,7 @@ class MedicalDataProcessor:
         
         return tokenized_dataset
     
-    def load_huggingface_pretraining_data(self, dataset_name: str = "ncbi/pubmed", 
+    def load_huggingface_pretraining_data(self, dataset_name: str = "ccdv/pubmed-summarization", 
                                         subset: str = None, max_samples: Optional[int] = None) -> List[str]:
         """Load pretraining data from Hugging Face datasets."""
         logger.info(f"Loading pretraining dataset: {dataset_name}")
@@ -132,6 +132,8 @@ class MedicalDataProcessor:
                     # Combine title and abstract for PubMed
                     text = f"{example['title']} {example['abstract']}"
                     texts.append(text)
+                elif 'article' in example:
+                    texts.append(example['article'])
                 elif 'content' in example:
                     texts.append(example['content'])
                 
@@ -153,10 +155,11 @@ class MedicalDataProcessor:
         logger.info(f"Loading NER dataset: {dataset_name}")
         
         try:
+            # Try loading without scripts first (for newer datasets)
             if subset:
-                dataset = load_dataset(dataset_name, subset)
+                dataset = load_dataset(dataset_name, subset, trust_remote_code=False)
             else:
-                dataset = load_dataset(dataset_name)
+                dataset = load_dataset(dataset_name, trust_remote_code=False)
             
             # Combine all splits for processing
             all_tokens = []
@@ -179,6 +182,29 @@ class MedicalDataProcessor:
             
         except Exception as e:
             logger.error(f"Failed to load dataset {dataset_name}: {str(e)}")
+            # Try alternative datasets
+            alternatives = ["ncbi_disease", "bc2gm_corpus", "jnlpba"]
+            for alt in alternatives:
+                try:
+                    logger.info(f"Trying alternative dataset: {alt}")
+                    alt_dataset = load_dataset(alt, trust_remote_code=False)
+                    
+                    all_tokens = []
+                    all_labels = []
+                    
+                    for split_name in alt_dataset.keys():
+                        split_data = alt_dataset[split_name]
+                        for example in split_data:
+                            if 'tokens' in example and 'ner_tags' in example:
+                                all_tokens.append(example['tokens'])
+                                all_labels.append(example['ner_tags'])
+                    
+                    if all_tokens:
+                        logger.info(f"Successfully loaded {len(all_tokens)} sentences from {alt}")
+                        return {'sentences': all_tokens, 'labels': all_labels}
+                except:
+                    continue
+            
             return {'sentences': [], 'labels': []}
     
     def prepare_ner_dataset(self, sentences: List[List[str]], 
