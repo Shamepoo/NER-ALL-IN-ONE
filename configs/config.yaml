@@ -1,0 +1,60 @@
+# Medical NER Configuration
+
+# Model configurations
+models:
+  base_models:
+    - "bert-base-uncased"
+    - "distilbert-base-uncased"
+    - "roberta-base"
+    - "albert-base-v2"
+  
+  student_model: "distilbert-base-uncased"
+
+# Data paths
+data:
+  medical_corpus: "data/medical_corpus"
+  annotated_data: "data/annotated_ner"
+  output_dir: "outputs"
+
+# Pretraining settings
+pretrain:
+  max_length: 512
+  batch_size: 16
+  learning_rate: 2e-5
+  epochs: 3
+  warmup_steps: 1000
+  save_steps: 10000
+
+# Fine-tuning settings
+finetune:
+  max_length: 128
+  batch_size: 32
+  learning_rate: 3e-5
+  epochs: 5
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+
+# Ensemble settings
+ensemble:
+  voting_strategy: "soft"
+  temperature: 3.0
+
+# Distillation settings
+distillation:
+  temperature: 4.0
+  alpha: 0.7
+  batch_size: 64
+  learning_rate: 5e-5
+  epochs: 10
+
+# NER labels
+labels:
+  - "O"
+  - "B-DISEASE"
+  - "I-DISEASE"
+  - "B-DRUG"
+  - "I-DRUG"
+  - "B-SYMPTOM"
+  - "I-SYMPTOM"
+  - "B-TREATMENT"
+  - "I-TREATMENT"
