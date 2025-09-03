@@ -61,18 +61,18 @@ class MedicalPretrainer:
             mlm_probability=0.15
         )
         
-        # Training arguments
+        # Training arguments - ensure all numeric values are properly typed
         model_output_dir = os.path.join(output_dir, f"{model_name.replace('/', '-')}-medical")
         training_args = TrainingArguments(
             output_dir=model_output_dir,
             overwrite_output_dir=True,
-            num_train_epochs=self.config['pretrain']['epochs'],
-            per_device_train_batch_size=self.config['pretrain']['batch_size'],
-            save_steps=self.config['pretrain']['save_steps'],
+            num_train_epochs=int(self.config['pretrain']['epochs']),
+            per_device_train_batch_size=int(self.config['pretrain']['batch_size']),
+            save_steps=int(self.config['pretrain']['save_steps']),
             save_total_limit=3,
             prediction_loss_only=True,
-            learning_rate=self.config['pretrain']['learning_rate'],
-            warmup_steps=self.config['pretrain']['warmup_steps'],
+            learning_rate=float(self.config['pretrain']['learning_rate']),
+            warmup_steps=int(self.config['pretrain']['warmup_steps']),
             logging_steps=100,
             logging_dir=f"{model_output_dir}/logs",
             dataloader_pin_memory=False,
@@ -99,7 +99,7 @@ class MedicalPretrainer:
     
     def pretrain_all_models(self, medical_corpus_dir: str = None, 
                           use_huggingface: bool = True, 
-                          hf_dataset: str = "ncbi/pubmed",
+                          hf_dataset: str = "ccdv/pubmed-summarization",
                           max_samples: Optional[int] = 10000) -> Dict[str, str]:
         """
         Pretrain all base models specified in config.
@@ -116,21 +116,29 @@ class MedicalPretrainer:
         # Load medical corpus
         data_processor = MedicalDataProcessor("bert-base-uncased")  # Temp tokenizer for loading
         
-        if use_huggingface:
+        # First try to load from local data directory
+        local_data_path = "../data/pubmed-summarization"
+        if os.path.exists(local_data_path):
+            logger.info(f"Loading medical texts from local data: {local_data_path}")
+            medical_texts = self._load_local_pubmed_data(local_data_path, max_samples)
+            if medical_texts:
+                logger.info(f"Successfully loaded {len(medical_texts)} texts from local data")
+            else:
+                logger.info("No texts found in local data, trying other methods...")
+        else:
+            medical_texts = []
+        
+        # Fallback to Hugging Face if local loading failed
+        if not medical_texts and use_huggingface:
             logger.info(f"Loading medical texts from Hugging Face dataset: {hf_dataset}")
             medical_texts = data_processor.load_huggingface_pretraining_data(
                 dataset_name=hf_dataset, 
                 max_samples=max_samples
             )
-            
-            # Fallback to local data if HF fails
-            if not medical_texts and medical_corpus_dir:
-                logger.info("Falling back to local corpus...")
-                medical_texts = data_processor.load_medical_corpus(medical_corpus_dir)
-        else:
-            if not medical_corpus_dir:
-                logger.error("medical_corpus_dir is required when not using Hugging Face datasets")
-                return {}
+        
+        # Final fallback to medical corpus directory
+        if not medical_texts and medical_corpus_dir:
+            logger.info("Falling back to medical corpus directory...")
             medical_texts = data_processor.load_medical_corpus(medical_corpus_dir)
         
         if not medical_texts:
@@ -154,6 +162,54 @@ class MedicalPretrainer:
         
         return pretrained_models
 
+    def _load_local_pubmed_data(self, data_path: str, max_samples: Optional[int] = None) -> List[str]:
+        """Load PubMed data from local parquet files."""
+        import pandas as pd
+        
+        texts = []
+        
+        # Look for parquet files in document and section subdirectories
+        for subdir in ["document", "section"]:
+            subdir_path = os.path.join(data_path, subdir)
+            if os.path.exists(subdir_path):
+                parquet_files = [f for f in os.listdir(subdir_path) if f.endswith('.parquet')]
+                
+                for parquet_file in parquet_files[:2]:  # Limit to first 2 files for speed
+                    try:
+                        file_path = os.path.join(subdir_path, parquet_file)
+                        logger.info(f"Loading {file_path}")
+                        df = pd.read_parquet(file_path)
+                        
+                        # Extract text from different possible columns
+                        for col in ['text', 'abstract', 'article', 'content']:
+                            if col in df.columns:
+                                # Ensure all texts are strings and filter out non-string values
+                                file_texts = df[col].dropna().astype(str).tolist()
+                                # Filter out empty strings and non-meaningful texts
+                                file_texts = [text for text in file_texts if text and len(text.strip()) > 10]
+                                texts.extend(file_texts)
+                                logger.info(f"Added {len(file_texts)} texts from column '{col}'")
+                                break
+                        
+                        # Also try combining title and abstract if available
+                        if 'title' in df.columns and 'abstract' in df.columns:
+                            combined_texts = (df['title'].fillna('').astype(str) + ' ' + df['abstract'].fillna('').astype(str)).str.strip()
+                            combined_texts = [text for text in combined_texts.tolist() if text and len(text.strip()) > 10]
+                            texts.extend(combined_texts)
+                            logger.info(f"Added {len(combined_texts)} combined title+abstract texts")
+                        
+                        if max_samples and len(texts) >= max_samples:
+                            texts = texts[:max_samples]
+                            break
+                            
+                    except Exception as e:
+                        logger.warning(f"Failed to load {parquet_file}: {str(e)}")
+                        
+                if max_samples and len(texts) >= max_samples:
+                    break
+        
+        return texts
+
 def main():
     """Main function to run pretraining."""
     import argparse
@@ -165,7 +221,7 @@ def main():
                        help="Path to configuration file")
     parser.add_argument("--use_huggingface", action="store_true", default=True,
                        help="Use Hugging Face datasets for pretraining")
-    parser.add_argument("--hf_dataset", type=str, default="ncbi/pubmed",
+    parser.add_argument("--hf_dataset", type=str, default="ccdv/pubmed-summarization",
                        help="Hugging Face dataset name")
     parser.add_argument("--max_samples", type=int, default=10000,
                        help="Maximum number of samples for pretraining")

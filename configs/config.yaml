@@ -4,17 +4,17 @@
 models:
   base_models:
     - "bert-base-uncased"
-    - "distilbert-base-uncased"
-    - "roberta-base"
-    - "albert-base-v2"
-  
+    # - "distilbert-base-uncased"
+    # - "roberta-base"
+    # - "albert-base-v2"
+
   student_model: "distilbert-base-uncased"
 
 # Data paths
 data:
   medical_corpus: "data/medical_corpus"
   annotated_data: "data/annotated_ner"
-  output_dir: "outputs"
+  output_dir: "models"
 
 # Pretraining settings
 pretrain:
